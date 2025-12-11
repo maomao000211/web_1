@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>图片字幕生成器</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            color: #333;
+        }
+
+        h1 {
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .file-input-wrapper {
+            position: relative;
+            overflow: hidden;
+            display: inline-block;
+        }
+
+        .file-input-wrapper input[type=file] {
+            font-size: 100px;
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .btn-upload {
+            background-color: #f0f0f0;
+            border: 1px solid #ccc;
+            padding: 5px 10px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .filename {
+            margin-left: 10px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .input-item {
+            display: flex;
+            align-items: center;
+            font-size: 14px;
+        }
+
+        .input-item label {
+            margin-right: 5px;
+        }
+
+        .input-item input[type="number"] {
+            width: 60px;
+            padding: 3px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+        }
+
+        .input-item input[type="color"] {
+            width: 40px;
+            height: 25px;
+            padding: 0;
+            border: 1px solid #ccc;
+            cursor: pointer;
+        }
+
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            resize: vertical;
+            font-family: inherit;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+        }
+
+        .btn-action {
+            background-color: #5cb85c;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-right: 10px;
+        }
+
+        .btn-action:hover {
+            background-color: #4cae4c;
+        }
+
+        #preview-container {
+            margin-top: 20px;
+            border: 1px solid #eee;
+            min-height: 200px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            background-color: #fafafa;
+        }
+
+        canvas {
+            max-width: 100%;
+            height: auto;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>图片字幕生成器</h1>
+
+    <div class="control-group">
+        <div class="file-input-wrapper">
+            <button class="btn-upload">选择文件</button>
+            <input type="file" id="imageInput" accept="image/*">
+        </div>
+        <span id="fileName" class="filename">未选择文件</span>
+    </div>
+
+    <div class="control-group">
+        <div class="input-item">
+            <label>字幕高度(px):</label>
+            <input type="number" id="subtitleHeight" value="60">
+        </div>
+        <div class="input-item">
+            <label>字体大小(px):</label>
+            <input type="number" id="fontSize" value="32">
+        </div>
+        <div class="input-item">
+            <label>字体颜色:</label>
+            <input type="color" id="fontColor" value="#ffffff">
+        </div>
+        <div class="input-item">
+            <label>轮廓颜色:</label>
+            <input type="color" id="strokeColor" value="#000000">
+        </div>
+        <div class="input-item">
+            <label>水印文字:</label>
+            <input type="text" id="watermarkText" value="图片字幕生成器" style="width: 120px; padding: 3px; border: 1px solid #ccc; border-radius: 3px;">
+        </div>
+    </div>
+
+    <textarea id="subtitleText" placeholder="输入字幕，每一行对应一张切片">别吵
+我在给自己写钓鱼网站呢
+对，这年头
+咱们猫咪都能自己写代码了</textarea>
+
+    <div class="control-group">
+        <button class="btn-action" id="generateBtn">生成字幕图片</button>
+        <button class="btn-action" id="saveBtn">保存图片</button>
+    </div>
+
+    <div id="preview-container">
+        <!-- Canvas will be inserted here -->
+    </div>
+
+    <script>
+        const imageInput = document.getElementById('imageInput');
+        const fileNameSpan = document.getElementById('fileName');
+        const generateBtn = document.getElementById('generateBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const previewContainer = document.getElementById('preview-container');
+        
+        // Config inputs
+        const subtitleHeightInput = document.getElementById('subtitleHeight');
+        const fontSizeInput = document.getElementById('fontSize');
+        const fontColorInput = document.getElementById('fontColor');
+        const strokeColorInput = document.getElementById('strokeColor');
+        const watermarkInput = document.getElementById('watermarkText');
+        const subtitleTextArea = document.getElementById('subtitleText');
+
+        let originalImage = null;
+        let generatedCanvas = null;
+
+        // Handle file selection
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                fileNameSpan.textContent = file.name;
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        originalImage = img;
+                        // Auto generate on load for better UX
+                        generateImage();
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        generateBtn.addEventListener('click', generateImage);
+
+        saveBtn.addEventListener('click', () => {
+            if (generatedCanvas) {
+                const link = document.createElement('a');
+                link.download = 'subtitle-image.png';
+                link.href = generatedCanvas.toDataURL('image/png');
+                link.click();
+            } else {
+                alert('请先生成图片');
+            }
+        });
+
+        function generateImage() {
+            if (!originalImage) {
+                alert('请先选择一张图片');
+                return;
+            }
+
+            const lines = subtitleTextArea.value.split('\n').filter(line => line.trim() !== ''); // Keep empty lines? Usually better to filter or treat as empty subtitle.
+            // But for "movie style", empty lines might be intentional pauses? 
+            // The user prompt implies every line has text. Let's keep all lines but maybe trim whitespace.
+            // Actually, if a line is empty, it just adds a slice with no text. That's valid.
+            const rawLines = subtitleTextArea.value.split('\n');
+            
+            const config = {
+                sliceHeight: parseInt(subtitleHeightInput.value) || 50,
+                fontSize: parseInt(fontSizeInput.value) || 20,
+                fontColor: fontColorInput.value,
+                strokeColor: strokeColorInput.value
+            };
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            // Calculate total height
+            // Base image height + (number of extra lines * sliceHeight)
+            // If there are 0 lines, just show original image?
+            // If there is 1 line, show original image with text.
+            // If there are 2 lines, show original image (line 1) + slice (line 2).
+            
+            const extraLinesCount = Math.max(0, rawLines.length - 1);
+            const totalHeight = originalImage.height + (extraLinesCount * config.sliceHeight);
+
+            canvas.width = originalImage.width;
+            canvas.height = totalHeight;
+
+            // 1. Draw the base image (full original)
+            ctx.drawImage(originalImage, 0, 0);
+
+            // 2. Draw the slices for subsequent lines
+            for (let i = 0; i < extraLinesCount; i++) {
+                const sliceY = originalImage.height + (i * config.sliceHeight);
+                
+                // Source: Bottom of original image with height = sliceHeight
+                const sx = 0;
+                const sy = originalImage.height - config.sliceHeight;
+                const sWidth = originalImage.width;
+                const sHeight = config.sliceHeight;
+
+                // Destination
+                const dx = 0;
+                const dy = sliceY;
+                const dWidth = originalImage.width;
+                const dHeight = config.sliceHeight;
+
+                ctx.drawImage(originalImage, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight);
+            }
+
+            // 3. Draw Text
+            ctx.font = `bold ${config.fontSize}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = config.fontColor;
+            ctx.strokeStyle = config.strokeColor;
+            ctx.lineWidth = 3; // Stroke width
+
+            rawLines.forEach((text, index) => {
+                let centerX = canvas.width / 2;
+                let centerY;
+
+                if (index === 0) {
+                    // First line: positioned at the bottom of the original image area
+                    // Center of the "slice" area at the bottom of the original image
+                    centerY = originalImage.height - (config.sliceHeight / 2);
+                } else {
+                    // Subsequent lines: positioned in their respective slices
+                    // The first extra slice starts at originalImage.height
+                    // index 1 -> slice 0
+                    const sliceIndex = index - 1;
+                    centerY = originalImage.height + (sliceIndex * config.sliceHeight) + (config.sliceHeight / 2);
+                }
+
+                if (text) {
+                    ctx.strokeText(text, centerX, centerY);
+                    ctx.fillText(text, centerX, centerY);
+                }
+            });
+
+            // 4. Draw Watermark
+            const watermarkText = watermarkInput.value.trim();
+            if (watermarkText) {
+                const padding = 20;
+                const watermarkFontSize = Math.max(12, config.fontSize * 0.6); // Smaller than main text
+                
+                ctx.font = `normal ${watermarkFontSize}px sans-serif`;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                
+                // Add shadow for visibility
+                ctx.shadowColor = "rgba(0, 0, 0, 0.7)";
+                ctx.shadowBlur = 4;
+                ctx.shadowOffsetX = 2;
+                ctx.shadowOffsetY = 2;
+
+                ctx.fillStyle = "rgba(255, 255, 255, 0.8)"; // Semi-transparent white
+                
+                // Draw at bottom-right corner
+                ctx.fillText(watermarkText, canvas.width - padding, canvas.height - padding);
+
+                // Reset shadow
+                ctx.shadowColor = "transparent";
+                ctx.shadowBlur = 0;
+                ctx.shadowOffsetX = 0;
+                ctx.shadowOffsetY = 0;
+            }
+
+            // Update preview
+            previewContainer.innerHTML = '';
+            previewContainer.appendChild(canvas);
+            generatedCanvas = canvas;
+        }
+    </script>
+</body>
+</html>
